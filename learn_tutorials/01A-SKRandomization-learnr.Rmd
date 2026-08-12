@@ -1,0 +1,1257 @@
+---
+title: "Nonparametric Methods: Schistosomiasis (Part 1A)"
+output: learnr::tutorial
+runtime: shiny_prerendered
+---
+
+```{r setup, include=FALSE}
+library(learnr)
+library(tidyverse)
+library(mosaic)
+knitr::opts_chunk$set(echo = FALSE)
+tutorial_options(exercise.timelimit = 90)
+
+
+# The three data sets below are the chapter's Mice, Age, and Music data sets,
+# entered here exactly as they appear in the STA310data files so that the
+# tutorial runs without downloading anything. Data set names and variable
+# names match those used in 01-Randomization.Rmd.
+
+# --- Mice: schistosomiasis worm-count data ----------------------------------
+Mice <- data.frame(
+  Female.Trt = c(1, 2, 2, 10, 7),     # mean  4.4
+  Female.Ctl = c(16, 10, 10, 7, 17),  # mean 12.0
+  Male.Trt   = c(3, 5, 9, 10, 6),
+  Male.Ctl   = c(31, 26, 28, 13, 47)
+)
+
+Birdnest <- read.csv("https://raw.githubusercontent.com/grinnell-statistics/STA310data/master/Birdnest.csv")
+
+Twins <- read.csv("https://raw.githubusercontent.com/grinnell-statistics/STA310data/master/Twins.csv")
+
+Music <- read.csv("https://raw.githubusercontent.com/grinnell-statistics/STA310data/master/Music.csv")
+
+NLBBSalaries <- read.csv("https://raw.githubusercontent.com/grinnell-statistics/STA310data/master/NLBBSalaries.csv")
+```
+
+
+```{css}
+blockquote {
+  margin-left: 2em;
+  margin-right: 2em; 
+  color: #2c5aa0;     
+  font-size: 0.9em;
+}
+```
+
+
+## Introduction
+
+<div style="text-align: right;">
+*Using statistics is no substitute for thinking about the problem*<br>
+- Douglas Montgomery^1^
+</div>
+
+Randomization tests, permutation tests, and bootstrap methods are quickly gaining popularity as methods for conducting statistical inference. Why? These nonparametric methods require fewer assumptions and provide results that are often more accurate than those from traditional techniques using well-known distributions (such as the normal, t, or F distribution). These methods are based on computer simulations instead of distributional assumptions and thus are particularly useful when the sample data are skewed or if the sample size is small. In addition, nonparametric methods can be extended to other parameters of interest, such as the median or standard deviation, while the well known parametric methods described in introductory statistics courses are often restricted to just inference for the population mean.
+
+We begin this chapter by comparing two treatments for a potentially deadly disease called Schistosomiasis (shis-tuh-soh-mahy-uh-sis). We illustrate the basic concepts behind nonparametric methods by using randomization tests to:
+
+*	Provide an intuitive description of statistical inference.
+*	Conduct a randomization test by hand
+*	Use software to conduct a randomization test
+*	Compare one-sided and two-sided hypothesis tests
+*	Making connections between randomization tests and conventional terminology
+
+After working through the schistosomiasis investigation, you will have the opportunity to analyze several other data sets using randomization tests, permutation tests, bootstrap methods, and rank-based nonparametric tests.
+
+
+
+## Investigation: Can a New Drug Reduce the Spread of Schistosomiasis?
+
+Schistosomiasis is a disease occurring in humans caused by parasitic flatworms called schistosomes (skis’-tuh-sohms). Schistosomiasis affects about 200 million people worldwide and is a serious problem in sub-Saharan Africa, South America, China, and Southeast Asia. The disease can cause death, but more commonly results in chronic and debilitating symptoms, arising primarily from the body’s immune reaction to parasite eggs lodged in the liver, spleen, and intestines.
+
+Currently there is one drug, praziquantel (prā'zĭ-kwän'těl'), in common use for treatment of schistosomiasis; it is cheap and effective. However, many organizations are worried about relying on a single drug to treat a serious disease which affects so many people worldwide. Drug resistance may have prompted a 1990s outbreak in Senegal, where cure rates were low. In 2007, several researchers published work involving a promising drug called K11777 that, in theory, might also treat schistosomiasis.
+
+In this chapter, we will analyze data from this study where the researchers wanted to find out whether K11777 helps to stop schistosome worms from growing. In one phase of the study, 10 female laboratory mice and 10 male laboratory mice were deliberately infected with the schistosome parasite. Seven days after being infected with schistosomiasis, each mouse was given injections every day for 28 days. Within each sex, 5 mice were randomly assigned to a treatment of K11777 whereas the other 5 mice formed a control group injected with an equal volume of plain water. At day 49, the researchers euthanized the mice and measured both the number of eggs and the numbers of worms in the mice livers. Both numbers were expected to be lower if the drug was effective.
+
+Table 1.1 gives the worm count for each mouse. An individual value plot of the data is shown in Figure 1.1. Notice that the treatment group has fewer worms than the control group for both females and males.
+
+```{r}
+Mice %>%
+  bind_rows(summarize(Mice, across(everything(), mean))) %>%
+  mutate(Mouse = c(rep("", nrow(Mice)), "Mean"), .before = 1) %>%
+  knitr::kable(
+    caption = "Table 1.1: Worm count data for the schistosomiasis study."
+  )
+```
+
+
+
+```{r graph1, echo=FALSE, fig.height=3, fig.width=5, fig.cap="Figure 1.1: Individual value plot of the worm count data"}
+Mice_long <- Mice %>%
+  pivot_longer(
+    cols = everything(),
+    names_to = c("Sex", "Treatment"),
+    names_sep = "\\.",
+    values_to = "WormCount"
+  )
+
+# Individual value plot
+ggplot(Mice_long,
+       aes(x = Sex, y = WormCount, fill = Treatment)) +
+  geom_jitter(
+    shape = 21,
+    color = "black",   # outline color
+    stroke = 0.8,      # outline thickness
+    size = 4,
+    width = 0.15,
+    alpha = 0.6
+  ) +
+  scale_fill_manual(
+    values = c("Trt" = "#2c5aa0", "Ctl" = "orange"),
+    labels = c("Ctl", "Trt")
+  ) +
+  labs(
+    title = "Figure 1.1: Individual Value Plot of the Worm Count Data",
+    x = "Sex",
+    y = "Worm Count",
+    fill = "Type"
+  ) +
+  theme_minimal(base_size = 14) +
+  theme(
+  plot.title = element_text(face = "bold", color = "#2c5aa0"),
+  legend.position = "right"
+)
+
+```
+
+> **NOTE:**
+There is a difference between individual value plots and dotplots. In dotplots (such as Figures 1.3 and 1.4 shown later in this chapter), each observation is represented by a dot along a number line (x-axis). When values are close or the same, the dots are stacked. Dotplots can be used in place of histograms when the sample size is small. Individual value plots, as shown in Figure 1.1, are used to simultaneously display each observation for multiple groups. They can be used instead of boxplots to identify outliers and distribution shape, especially when there are relatively few observations.
+
+### <span style="color:  #2c5aa0; font-weight: bold; ">Practice:</span> Describing the Data
+
+**1.** Use Figure 1.1 to visually compare the number of worms for the treatment and control groups for both the male and the female mice. Does each of the four groups appear to have a similar center and a similar spread? Are there any outliers (extreme observations that don’t seem to fit with the rest of the data)?
+
+
+**2.** Calculate appropriate summary statistics (e.g., the median, mean, standard deviation, and range) for each of the four groups. For the female mice, calculate the difference between the treatment and control group means. Do the same for the male mice.
+
+
+```{r sec1_ex1, exercise = TRUE}
+
+head(Mice, 5)  #View the first 5 rows of the dataset
+
+favstats(Mice$Female.Trt)  # Using the mosaic package to calculate statistics
+
+
+```
+
+```{r sec1_ex1-hint}
+# Repeat the favstat command for Female.Ctl
+# You can also use base R and calculate mean(Female.Ctl), sd(Female.Ctl), summary(Female.Ctl)
+```
+
+```{r sec1_ex1-solution}
+
+favstats(Mice$Female.Trt) 
+favstats(Mice$Female.Ctl) 
+max(Mice$Female.Trt) - min(Mice$Female.Trt)
+max(Mice$Female.Ctl) - min(Mice$Female.Ctl)
+```
+
+```{r sec1-quiz}
+quiz(
+  question(
+    "Based on the summary statistics and plot, which group tends to have fewer worms?",
+    answer("Control", message = "Look again at the means — treatment mice have lower counts."),
+    answer("Treatment", correct = TRUE),
+    answer("They look about the same"),
+    allow_retry = TRUE
+  ),
+  question(
+    "With 5 mice per group, is it safe to rely on the Central Limit Theorem to assume the sample mean is normally distributed?",
+    answer("Yes, 5 is a large enough sample size to assume a normal distribution"),
+    answer("No — 5 is too small to ensure a normal distribution", correct = TRUE),
+    allow_retry = TRUE
+  )
+)
+```
+
+The descriptive analysis in Questions 1 and 2 points to a positive treatment effect: K11777 appears to have reduced the number of parasitic worms in this sample. But descriptive analysis is usually only the first step in ascertaining whether an effect is real; we often conduct a significance test or create a confidence interval to determine if chance alone could explain the effect.
+
+Most introductory statistics courses focus on hypothesis tests that involve using a normal, t-, chi-square or F-distribution to calculate the $p$-value. These tests are often based on the central limit theorem. In the schistosomiasis study, there are only five observations in each group. This is a much smaller sample size than is recommended for the central limit theorem, especially given that Figure 1.1 indicates that the data may not be normally distributed. Since we cannot be confident that the sample averages are normally distributed, we will use a distribution-free test, also called a nonparametric test. Such tests do not require
+the distribution of our sample statistic to have any specific form and are often useful in studies with very small sample sizes.
+
+> **MATHEMATICAL NOTE:** For any population with mean $\mu$ and finite standard deviation $\sigma$, the **central limit theorem** states that the sample mean $\bar{x}$ from an independent and identically distributed sample tends to follow the normal distribution if the sample size is large enough. The mean of $\bar{x}$ is the same as the population mean, $\mu$, while the standard deviation of $\bar{x}$ is $\sigma / \sqrt{n}$, where $n$ is the sample size.
+
+We will use a form of nonparametric statistical inference known as a randomization hypothesis test to analyze the data from the schistosomiasis study. **Randomization hypothesis tests** are significance tests that simulate the random allocation of units to treatments many times in order to determine the likelihood of observing an outcome at least as extreme as the one found in the actual study.
+
+> **Key Concept:** **Parametric tests** (such as $z$-tests, $t$-tests, or $F$-tests) assume that data come from a population that follows a probability distribution or use the central limit theorem to make inferences about a population. **Nonparametric tests** (such as randomization tests) do not require assumptions about the distribution of the population or large sample sizes in order to make inferences about a population.
+
+We will introduce the basic concepts of randomization tests in a setting where units (mice in this example) are randomly allocated to a treatment or control group. Using a significance test, we will decide if an observed treatment effect (the observed difference between the mean responses in the treatment and control) is “real” or if “random chance alone” could plausibly explain the observed effect. The null hypothesis states that “random chance alone” is the reason for the observed effect. In this initial discussion, the alternative hypothesis will be one-sided because we want to show that the true treatment mean ($\mu_{treatment}$) is less than the true control mean ($\mu_{control}$). Later, we will expand the discussion to consider modifications needed to deal with two-sided alternatives.
+
+## Statistical Inference Through a Randomization Test
+
+Whether they take the form of significance tests or confidence intervals, inferential procedures rest on the fundamental question for inference: “What would happen if we did this many times?” Let’s unpack this question in the context of the female mice in the schistosomiasis study. We observed a difference in means of 7.6 = 12.00 - 4.40 worms between control and treatment groups. While we expect that this large difference reflects the effectiveness of the drug, it is possible that chance alone could explain this difference. The “chance alone” position is usually called the null hypothesis and includes the following assumptions:
+
+* The number of parasitic worms found in the liver naturally varies from mouse to mouse.
+* Whether or not the drug is effective, there clearly is variability in the responses of mice to the infestation of schistosomes.
+* Each group exhibits this variability, and even if the drug is not effective, some mice do better than others.
+* The only explanation for the observed difference of 7.6 worms in the means is that the random
+allocation randomly placed mice with larger numbers of worms in the control group and mice with
+smaller numbers of worms in the treatment group.
+
+In this study, the **null hypothesis** is that the treatment has no effect on the average worm count, and it is denoted as
+
+<div style="text-align: center;">
+$H_0$: $\mu_{control}$ = $\mu_{treatment}$
+</div>
+
+Another way to write this null hypothesis is
+
+<div style="text-align: center;">
+$H_0$: the treatment has no effect on average worm count
+</div>
+
+The research hypothesis (the treatment causes a reduction in the average worm count) is called the **alternative hypothesis** and is denoted $H_a$ (or  $H_1$). For example,
+
+<div style="text-align: center;">
+$H_a$: $\mu_{\text{control}}$ > $\mu_{\text{treatment}}$
+</div>
+
+Another way to write this alternative hypothesis is
+
+<div style="text-align: center;">
+$H_a$: the treatment reduces the average worm count
+</div>
+
+Alternative hypotheses can be “one-sided, greater than” (as in this investigation), “one-sided, less-than” (the treatment causes an increase in worm count), or “two-sided” (the treatment mean is different, in one direction or the other, from the control mean). We chose to test a one-sided hypothesis because there is a clear research interest in one direction. In other words, we will take action (start using the drug) only if we can show that K11777 reduces the worm count.
+
+> **Key Concept:** **The fundamental question for inference**: Every statistical inference procedure (parametric or nonparametric) is based on the question “How does what we observed in our data compare to what would happen if the null hypothesis were actually true and we repeated the process many times?” For a randomization test comparing responses for two groups, this question becomes “How does the observed difference between groups compare to what would happen if the treatments actually had no effect on the individual responses and we repeated the random allocation of individuals to groups many times?”
+
+### <span style="color:  #2c5aa0; font-weight: bold;">Practice:</span> Conducting a Randomization Test by Hand
+
+**3.** To get a feel for the concept of a $p$-value, write each of the female worm counts on an index card. Shuffle the 10 index cards, and then draw five cards at random (without replacement). Call these five cards the treatment group and the five remaining cards the control group. Under the null hypothesis (i.e. the treatment has no effect on worm counts), this allocation mimics precisely what actually happened in our experiment, since the only cause of group differences is the random allocation. Calculate the mean of the five cards representing the treatment group and the mean of the five cards representing the control group. Then find the difference between the control and treatment group means that you obtained in your allocation. To be consistent, take the control group mean minus the treatment group mean. Your work should look similar to the following simulation:
+
+```{r graph_CT, echo=FALSE, out.width="80%", fig.align="center"}
+knitr::include_graphics("images/Fig1_CT.png")
+```
+
+```{r ques_3, exercise = TRUE}
+female_worms <- c(Mice$Female.Trt, Mice$Female.Ctl) #combine both vectors
+female_worms                                        #print the combined vectors as a vector
+
+shuffled <- sample(female_worms)      # randomly sample the 10 counts into a new a vector called shuffled
+shuffled                              #print the vector of shuffled values
+
+sim_trt <- shuffled[1:5]        # define a new vector of the first 5 observations
+sim_trt                         # print this vector
+sim_ctl   <- shuffled[6:10]     # define a new vector of the last 5 observations
+sim_ctl
+
+sim_diff <- mean(sim_ctl) - mean(sim_trt) #find the difference between the mean values of these new vectors
+sim_diff                                  # print the difference between the two new means
+```
+
+```{r ques_3-hint}
+# sample(x) with no `size` argument returns a random permutation of x.
+# set.seed(1) ensures that the exact same "randomization" will occur every time
+```
+
+```{r ques_3-solution}
+female_worms <- c(Mice$Female.Trt, Mice$Female.Ctl)
+
+set.seed(1)
+shuffled <- sample(female_worms)
+
+sim_trt <- shuffled[1:5]
+sim_ctl   <- shuffled[6:10]
+
+sim_diff <- mean(sim_ctl) - mean(sim_trt)
+sim_diff
+```
+
+
+
+**4.** If you were to do another random allocation, would you get the same difference in means? Explain.
+
+
+**5.** Now, perform nine more random allocations, each time computing and writing down the difference in mean worm count between the control group and the treatment group. Make a dotplot of the 10 differences. What proportion of these differences are 7.6 or larger?
+
+
+```{r sec2_ex5, exercise = TRUE}
+female_worms <- c(Mice$Female.Trt, Mice$Female.Ctl) #combine both vectors
+
+results <- numeric(3) # establish a vector of the right length (here we are using a length = 3)
+
+for (i in 1:3) {
+shuffled <- sample(female_worms)
+results[i] <- mean(shuffled[1:5])-mean(shuffled[6:10])}
+
+results
+
+dotplot(results)
+
+
+```
+
+```{r sec2_ex5-hint}
+# Make sure that set.seed() is not used.
+# Create a vector of length 10 instead of 3, perform 10 iterations instead of 3.
+```
+
+```{r sec2_ex5-solution}
+female_worms <- c(Mice$Female.Trt, Mice$Female.Ctl)
+
+results <- numeric(10) # establish a vector of the right length (here we are using a length = 3)
+
+for (i in 1:10) {
+shuffled <- sample(female_worms)
+results[i] <- mean(shuffled[1:5])-mean(shuffled[6:10])}
+
+dotplot(results)
+```
+
+
+**6.** If you performed the simulation many times, would you expect a large percentage of the simulations to result in a mean difference greater than 7.6? Explain.
+
+
+```{r sec2-quiz}
+quiz(
+  question(
+    "What does the sample command do?",
+    answer("sample(x) returns a random permutation of the original vector x", correct = TRUE),
+    answer("sample(x) returns a random sample of size 5 from the original vector x"),
+    allow_retry = TRUE
+  ),
+  question(
+    "What does the null hypothesis assume is the *only* source of the observed group difference?",
+    answer("A true biological effect of the drug"),
+    answer("The random allocation of mice to groups", correct = TRUE),
+    answer("Measurement error"),
+    allow_retry = TRUE
+  ),
+  question(
+    "What is the fundamental question for inference?",
+    answer("Can we get a p-value less than 0.05?"),
+    answer("How does what we observed in our sample data compare to what would happen if the null hypothesis were actually true and we repeated the process many times?", correct = TRUE),
+    allow_retry = TRUE
+  )
+)
+```
+
+The reasoning in the previous activity leads us to the randomization test and an interpretation of the fundamental question for inference. The fundamental question for this context is as follows: “If the null hypothesis were actually true and we randomly allocated our 10 mice to treatment and control groups many times, what proportion of the time would the observed difference in means be as big as or bigger than 7.6?”
+
+> **Key Concept:** Assuming that nothing except the random allocation process is creating group differences, the $p$-value of a randomization test is the probability of obtaining a group difference as large as or larger than the group difference actually observed in the experiment.
+
+This long-run proportion is a probability that statisticians call the **$p$-value** of the randomization test. The $p$-values for most randomization tests are found through simulations. Despite the fact that simulations do not give exact $p$-values, they are usually preferred over the tedious and time-consuming process of listing all possible outcomes. Researchers usually pick a round number such as 10,000 repetitions of the simulation and approximate the $p$-value accordingly. Since this $p$-value is an approximation, it is often referred to as the **empirical $p$-value**.
+
+> **Key Concept:** The calculation of an empirical $p$-value requires these steps:
+>
+> * Repeat the random allocation process a number of times (N times).
+> * Record, each time, whether or not the group difference exceeds or is the same as the one observed in the actual experiment (let X be the number of times the group difference exceeds or is the same as the one observed).
+> * Compute X/N to get the $p$-value, the proportion of times the difference exceeds or is the same as the observed difference.
+
+> **NOTE:** Many researchers include the observed value as one of the possible outcomes. In this case, N = 9999 iterations are typically used and the $p$-value is calculated as (X + 1)/(9999 + 1). The results are very similar whether X/10,000 or (X + 1)/(9999 + 1) is used. Including the observed value as one of the possible allocations is a more conservative approach and protects against getting a $p$-value of 0. Our observation from the actual experiment provides evidence that the true $p$-value is greater than zero.
+
+## Performing a Randomization Test Using a Computer Simulation
+
+While physical simulations (such as the index cards activity) help us understand the process of computing an empirical $p$-value, using computer software is a much more efficient way of producing an empirical $p$-value based on a large number of iterations. If you are simulating 10 random allocations, it is just as easy to use index cards as a computer. However, the advantage of a computer simulation is that 10,000 random allocations can be conducted in almost the same amount of time it takes to simulate 10 allocations. In the following steps, you will develop a program to calculate an empirical $p$-value.
+
+### <span style="color:  #2c5aa0;font-weight: bold; ">Practice:</span> Using Computer Simulations to Conduct a Hypothesis Test
+
+**7.** In the space below randomly allocate each of the 10 female worm counts to either the treatment or the control group.
+
+
+```{r ques_7, exercise = TRUE}
+
+# combine Mice$Female.Trt and Mice$Female.Ctl into one vector
+
+# randomly sample the 10 counts into a new a vector called shuffled
+
+```
+
+```{r ques_7-solution}
+# combine both vectors
+female_worms <- c(Mice$Female.Trt, Mice$Female.Ctl)
+
+# randomly sample the 10 counts into a new a vector called shuffled
+shuffled <- sample(female_worms)  # sample(x) with no `size` argument returns a random permutation of x.
+shuffled
+
+```
+
+
+
+**8.** Take the control group average minus the K11777 treatment group average.
+
+```{r ques_8, exercise = TRUE}
+
+# combine both vectors into one vector
+
+# randomly sample the 10 counts into a new a vector called shuffled
+
+# find the difference between the mean of the first 5 shuffled values minus the mean of the second 5 shuffled values
+
+```
+
+```{r ques_8-solution}
+
+# combine both vectors
+female_worms <- c(Mice$Female.Trt, Mice$Female.Ctl)
+
+# randomly sample the 10 counts into a new a vector called shuffled
+shuffled <- sample(female_worms)
+
+# find the difference between the mean of the first 5 shuffled values minus the mean of the second 5 shuffled values
+sim_diff <- mean(shuffled[1:5]) - mean(shuffled[6:10])
+sim_diff
+```
+
+**9.** Write a function to repeat the process 10,000 times. Count the number of simulations where the difference between the group averages (control minus treatment) is greater than or equal to 7.6, divide that count by 10,000, and report the resulting empirical $p$-value.
+
+
+```{r ques_9, exercise = TRUE}
+
+MyRandTest <- function(Ctl,Trt,reps=10000){
+observed <-mean(Ctl)-mean(Trt)
+results <- numeric(reps)                #create a vector of size 10,000
+female_worms <- c(Ctl, Trt)
+
+for (i in 1:reps) {
+shuffled <- sample(______)    # 
+results[i] <- mean(shuffled[1:5])-mean(shuffled[___:___]}
+
+greater.p <- sum(results >= ______)/reps
+return(greater.p)
+}
+
+MyRandTest(Mice$Female.Ctl, Mice$Female.Trt)
+
+```
+
+```{r ques_9-hint}
+# Notice this only is for 1-sided tests of two vectors of size 5
+# Fill in the blanks with appropriate values based on previous questions
+# In the first blank, enter the vector that needs to be randomized
+# In the second blank enter the code to represent the last 5 observations
+# In the third blank enter the our observed difference
+```
+
+```{r ques_9-solution}
+
+MyRandTest <- function(x,y,reps=10000){
+observed <-mean(x)-mean(y)
+results <- numeric(reps)
+female_worms <- c(x, y)
+
+for (i in 1:reps) {
+shuffled <- sample(female_worms)
+results[i] <- mean(shuffled[1:5])-mean(shuffled[6:10])}
+
+greater.p <- sum(results>=observed)/reps
+return(greater.p)
+}
+
+MyRandTest(Mice$Female.Ctl, Mice$Female.Trt)
+
+```
+
+**10.** Create a histogram of the 10,000 simulated differences between group means and comment on the shape of the histogram. This histogram, created from simulations of a randomization test, is called an empirical randomization distribution. This distribution describes the frequency of each observed difference (between the control and treatment means) when the null hypothesis is true.
+
+```{r ques_10, exercise = TRUE}
+# Modify the code below to 
+
+# See hints for making this into a function
+female_worms <- c(Mice$Female.Ctl, Mice$Female.Trt)
+
+results <- numeric(10) # establish a vector of the right length (here we are using a length = 3)
+
+for (i in 1:10) {
+shuffled <- sample(female_worms)
+results[i] <- mean(shuffled[1:5])-mean(shuffled[6:10])}
+
+dotplot(results)
+
+# See last hint for making this into a function
+```
+
+```{r ques_10-hint}
+
+female_worms <- c(Mice$Female.Trt, Mice$Female.Ctl)
+
+results <- numeric(10000) # establish a vector of the right length (here we are using a length = 3)
+
+for (i in 1:10000) {
+shuffled <- sample(female_worms)
+results[i] <- mean(shuffled[1:5])-mean(shuffled[6:10])}
+
+hist(results)
+
+ggplot(data.frame(results = out$results), aes(x = results)) +
+  geom_histogram() +
+  geom_vline(xintercept = 7.6)
+
+```
+
+
+
+```{r ques_10-solution}
+# We modify our function to return the 10,0000 reps that are recorded in the "results" vector
+# Now out$results contains the 10,000 values of mean(shuffled[1:5])-mean(shuffled[6:10])}
+
+MyRandTest <- function(x,y,reps=10000){
+observed <-mean(x)-mean(y)
+results <- numeric(reps)
+female_worms <- c(x, y)
+
+for (i in 1:reps) {
+shuffled <- sample(female_worms)
+results[i] <- mean(shuffled[1:5])-mean(shuffled[6:10])}
+
+greater.p <- sum(results>=observed)/reps
+return(list(p.value = greater.p, results = results))
+}
+
+out <- MyRandTest(Mice$Female.Ctl, Mice$Female.Trt)
+
+# Create a histogram
+observed <- mean(Mice$Female.Ctl) - mean(Mice$Female.Trt)
+
+ggplot(data.frame(results = out$results), aes(x = results)) +
+  geom_histogram(binwidth = .95, 
+                 boundary = 0,   # makes bins centered at ..., -0.95, 0, 0.95, ...
+                 color = "black", 
+                 fill = "skyblue") +
+  geom_vline(xintercept = observed,
+             color = "red",
+             linewidth = 1.2,
+             linetype = "dashed") +
+  labs(
+    title = "Permutation Distribution",
+    x = "Difference in Means",
+    y = "Count"
+  ) +
+  theme_minimal()
+```
+
+**11.** Based on your results in Questions 9 and 10 and assuming the null hypothesis is true, about how frequently do you think you would obtain a mean difference as large as or larger than 7.6 by random allocation alone?
+
+**12.** Does your answer to Question 11 lead you to believe the “chance alone” position (i.e., the null hypothesis that the mean worm count is the same for both the treatment and the control), or does it lead you to believe that K11777 has a positive inhibitory effect on the schistosome worm in female mice? Explain.
+
+```{r sec3-quiz}
+quiz(
+  question(
+    "Roughly 3% of random allocations produced a difference as large as 7.6. What does this suggest?",
+    answer("Random chance alone easily explains the observed difference"),
+    answer("It is unlikely that random chance produced the observed difference, so the drug likely has a real effect", correct = TRUE),
+    allow_retry = TRUE
+  ),
+  question(
+    "Why do we prefer 10,000 simulated allocations over just 10?",
+    answer("More iterations give a more precise estimate of the p-value", correct = TRUE),
+    answer("10,000 simulations will always provide the same p-value, so it can be trusted"),
+    allow_retry = TRUE
+  )
+)
+```
+
+Figure 1.2 shows a histogram resulting from the previous activity. A computer simulation of Question 9 resulted in a $p$-value of 281/10,000 = 0.0281. This result shows that random allocation alone would produce a mean group difference as large as or larger than 7.6 only about 3% of the time, suggesting that something other than chance is needed to explain the difference in group means. Since the only other distinction between the groups is the presence or absence of treatment, we can conclude that the treatment causes a reduction in worm counts.
+
+We conducted four more simulations, each with 10,000 iterations, which resulted in $p$-values of 0.0272, 0.0282, 0.0268, and 0.0285. When the number of iterations is large, the empirical randomization distribution (such as the histogram created in Question 10) provides a precise estimate of the likelihood of all possible values of the difference between the control and treatment means. Thus, when the number of iterations is large, well-designed simulation studies result in empirical $p$-values that are fairly accurate. The larger the number of iterations (i.e., randomizations) within a simulation study, the more precise the $p$-value is.
+
+```{r graph2, echo=FALSE, out.width="70%", fig.align="center", fig.cap="Figure 1.2: Histogram showing the results of a schistosomiasis simulation study. In this simulation, 281 out of 10,000 resulted in a difference greater than or equal to 7.6."}
+knitr::include_graphics("images/Fig1_2.png")
+```
+
+Because the sample sizes in the schistosomiasis study are small, it is possible to apply mathematical methods to obtain an **exact $p$-value** for this randomization test. An exact $p$-value can be calculated by writing down the set of all possibilities (assuming each possible outcome is equally likely under the null hypothesis) and then calculating the proportion of the set for which the difference is at least as large as the observed difference.
+
+In the schistosomiasis study, this requires listing every possible combination in which five of the ten female mice can be allocated to the treatment (and the other five assigned to the control). There are 252 possible combinations. For each of these combinations, the difference between the treatment and control means is then calculated. The exact $p$-value is the proportion of times in which the difference in the means is at least as large as the observed difference of 7.6 worms. Of these 252 combinations, six have a mean difference of 7.6 and one has a mean difference greater than 7.6 (namely 8.8). Since all 252 of these random allocations are equally likely, the exact $p$-value in this example is 7/252 = 0.0278. However, most real studies are too large to list all possible samples. Randomization tests are almost always adequate, providing approximate $p$-values that are close enough to the true $p$-value.
+
+> **CAUTION:**
+Conducting a two-sample t-test on the female mice provides a $p$-value of 0.011. This $p$-value of 0.011 is accurate only if the observed test statistic (i.e., the difference between means) follows appropriate assumptions about the distribution. Figure 1.2 demonstrates that the distributional assumptions are violated. While the randomization test provides an approximate $p$-value “close to 0.0278,” it provides a much better estimate of the exact $p$-value than does the two-sample t-test. Note that each of the five simulations listed gave a $p$-value closer to the exact $p$-value than the one given by the two-sample t-test. *Be careful not to trust a $p$-value provided by statistical software unless you are certain the appropriate assumptions are met.*
+
+> **Key Concept:** The larger the number of randomizations within a simulation study, the more precise the $p$-value is. When sample sizes are small or sample data clearly are not normal, a $p$-value derived from a randomization test with 10,000 randomizations is typically more accurate than a $p$-value calculated from a parametric test (such as the t-test).
+
+Sometimes we have some threshold $p$-value at or below which we will reject the null hypothesis and conclude in favor of the alternative. This threshold value is called a **significance level** and is usually denoted by the Greek letter alpha ($\alpha$). Common values are $\alpha$ = 0.05 and $\alpha$ = 0.01, but the value will depend heavily
+on context and on the researcher’s assessment of the acceptable risk of stating an incorrect conclusion. When the study’s $p$-value is less than or equal to this significance level, we state that the results are statistically significant at level $\alpha$. If you see the phrase “statistically significant” without a specification of $\alpha$ the writer is most likely assuming $\alpha$ = 0.05, for reasons of history and convention alone. However, it is best to show the $p$-value instead of simply stating a result is significant at a particular $\alpha$-level.
+
+## Two-Sided Tests
+
+The direction of the alternative hypothesis is derived from the research hypothesis. In this K11777 study, we enter the study expecting a reduction in worm counts and hoping the data will bear out this expectation. It is our expectation, hope, or interest that drives the alternative hypothesis and the randomization calculation. Occasionally, we enter a study without a firm direction in mind for the alternative, in which case we use a two-sided alternative. Furthermore, even if we hope that the new treatment will be better than the old treatment or better than a control, we might be wrong—it may be that the new treatment is actually worse than the old treatment or even harmful (worse than the control). Some statisticians argue that a conservative objective approach is to always consider the two-sided alternative. For a **two-sided test**, the $p$-value must take into account extreme values of the test statistic in either direction (no matter which direction we actually observe in our sample data).
+
+> **Key Concept:** The direction of the alternative hypothesis does not depend on the sample data, but instead is determined by the research hypothesis before the data are collected.
+
+We will now make our definition of the $p$-value more general to allow for a wider variety of significance testing situations. The **$p$-value** is the probability of observing a group difference as extreme as or more extreme than the group difference actually observed in the sample data, assuming that there is nothing creating group differences except the random allocation process.
+
+This definition is consistent with the earlier definition for one-sided alternatives, as we can interpret extreme to mean either greater than or less than, depending on the direction of the alternative hypothesis. But in the two-sided case, extreme encompasses both directions. In the K11777 example, we observed a difference of 7.6 between control and treatment group means. Thus, the two-sided p-value calculation is a count of all instances among the 10,000 replications where the randomly allocated mean difference is either as small as or smaller than -7.6 worms ( $\leq$ -7.6) or as great as or greater than 7.6 worms ($\geq$ 7.6). This is often written as |diff| $\geq$ 7.6.
+
+### <span style="color:  #2c5aa0; font-weight: bold; ">Practice:</span> A Two-Sided Hypothesis Test
+
+**13.** Run the simulation study again to find the empirical $p$-value for a two-sided hypothesis test to determine if there is a difference between the treatment and control group means for female mice.
+
+```{r sec4_ex1, exercise = TRUE}
+female_worms  <- c(Mice$Female.Ctl, Mice$Female.Trt)
+observed <- 12.00 - 4.40
+
+results <- numeric(3)
+
+for (i in 1:3) {
+shuffled <- sample(female_worms)
+results[i] <- mean(shuffled[1:5])-mean(shuffled[6:10])}
+
+two.sided.p <- sum(abs(results) >= abs(___))/3
+two.sided.p
+
+```
+
+```{r sec4_ex1-hint}
+# Take the absolute value of both the null differences and the observed
+# difference before comparing: sum(abs(results) >= abs(observed))/10000
+```
+
+```{r sec4_ex1-solution}
+female_worms  <- c(Mice$Female.Ctl, Mice$Female.Trt)
+observed <- 12.00 - 4.40
+
+results <- numeric(10000)
+
+for (i in 1:10000) {
+shuffled <- sample(female_worms)
+results[i] <- mean(shuffled[1:5])-mean(shuffled[6:10])}
+
+two.sided.p <- sum(abs(results) >= abs(observed))/10000
+two.sided.p
+```
+
+**14.** Is the number of simulations resulting in a difference greater than or equal to 7.6 identical to the number of simulations resulting in a difference less than or equal to -7.6? Explain why these two values are likely to be close but not identical.
+
+**15.** Explain why you expect the $p$-value for the two-sided alternative to be about double that for the one-sided alternative. Hint: You may want to look at Figure 1.2.
+
+**16.** Using the two-sided alternative hypothesis, the two-sample t-test provides a $p$-value of 0.022.^[When we do not assume equal variances Minitab uses 7 degrees of freedom providing a $p$-value of 0.022 while R uses 7.929 degrees of freedom resulting in a $p$-value of 0.0194.] This $p$-value would provide strong evidence for rejecting the assumption that there is no difference between the treatment and the control (null hypothesis). However, this $p$-value should not be used to draw conclusions about this study. Explain why.
+
+```{r sec4-quiz}
+quiz(
+question(
+  "Why do randomization tests not always produce exactly the same p-value?",
+  answer("randomization tests should not be used if the p-value even slightly change."),
+  answer("The observations change each time the test is run."),
+  answer("The test statistic changes each time."),
+  answer("The random shuffling is different each time, so the simulated null distribution is slightly different.", correct = TRUE),
+  allow_retry = TRUE
+),
+question(
+  "Which of the following are true?",
+  answer("Both t-tests and randomization tests both require independent observations", correct = TRUE),
+  answer("Randomization tests have no assumptions."),
+  answer("Both t-tests and randomization tests both require normal populations and equal variances"),
+  answer("The t-test requres the histogram of the sample data to be normally distrubuted"),
+  allow_retry = TRUE
+)
+)
+
+
+
+```
+
+For the above study, a simulation involving 100,000 iterations provided an empirical $p$-value of 0.0554. Again, because this particular data set is small, all 252 possible random allocations can be listed to find that the exact two-sided $p$-value is 14/252 = 0.0556.
+
+## What Can We Conclude from the Schistosomiasis Study?
+
+The key question in this study is whether K11777 will reduce the spread of a common and potentially deadly disease. The result that you calculated from the one-sided randomization hypothesis test should have been close to the exact $p$-value of 0.0278. This small $p$-value allows you to reject the null hypothesis and conclude that the worm counts are lower in the female treatment group than in the female control group. In every study, it is important to consider how random allocation and random sampling impact the conclusions.
+
+* **Random allocation**: The schistosomiasis study was an **experiment** because the units (female mice) were randomly allocated to treatment or control groups. To the best of our knowledge this experiment controlled for any outside influences and allows us to state that there is a cause and effect relationship between the treatment and response. Therefore, we can conclude that K11777 did cause a reduction in the average number of schistosome parasites in these female mice.
+
+* **Random sampling**: Mice for this type of study are typically ordered from a facility that breeds and raises lab mice. It is possible that the mice in this study were biologically related or were exposed to something that caused their response to be different from that of other mice. Similarly, there are risks in simply assuming that male mice have the same response as females, so the end-of-chapter exercises provide an opportunity to conduct a separate test on the male mice. Since our sample of 10 female mice was not selected at random from the population of all mice, we should question whether the results from this study hold for all mice.
+
+More importantly, the results have not shown that this new drug will have the same impact on humans as it does on mice. In addition, even though we found that K11777 does cause a reduction in worm counts, we did not specifically show that it will reduce the spread of the disease. Is the disease less deadly if only two worms are in the body instead of 10? Statistical consultants aren’t typically expected to know the answers to these theoretical, biological, or medical types of questions, but they should ask questions to ensure that the study conclusions match the hypothesis that was tested. In most cases, drug tests require multiple levels of studies to ensure that the drug is safe and to show that the results are consistent across the entire population of interest. While this study is very promising, much more work is needed before we can conclude that K11777 can reduce the spread of schistosomiasis in humans.
+
+
+## Questions
+
+### Concept Checks
+
+**36.** Is it important in the schistosomiasis study for all 20 mice to come from the same population of mice? Why or why not?
+
+```{r ex36}
+question(
+  "Which statement best describes why the source of the mice matters?",
+  answer("It matters mainly for generalization: random allocation still makes the causal comparison valid within the study, but the conclusion only extends to the population the mice actually came from", correct = TRUE),
+  answer("It does not matter at all — a randomization test makes any group of units interchangeable"),
+  answer("It matters because a randomization test requires all units come from one population"),
+  allow_retry = TRUE,
+  correct = "Right. The randomization test's validity comes from the random *allocation*, not from where the mice came from. But mixing populations adds variability that can mask a real effect, and it muddies the question of *which* population the conclusion describes.",
+  incorrect = "Separate two ideas: random allocation allows us to make a  causal claim about these units; random sampling licenses generalizing to a population. The source of the mice speaks to the second."
+)
+```
+
+**37.** Assume the researchers in this study haphazardly pulled the female mice from a cage and assigned the first five to the treatment and the last five to the control. Would you trust the results of the study as much as if five mice were randomly assigned to each group?
+
+```{r ex37}
+question(
+  "Would you trust haphazard assignment as much as random assignment?",
+  answer("Yes — with only 10 mice, the assignment mechanism cannot matter"),
+  answer("No — 'haphazard' is not 'random'; the easiest mice to catch may differ systematically (slower, sicker, larger), which confounds the treatment comparison", correct = TRUE),
+  answer("Yes — with no conscious intent to bias the groups, haphazard selection is equivalent to randomization"),
+  allow_retry = TRUE,
+  correct = "Exactly. The randomization test's null distribution is built from the assumption that every allocation was equally likely. Haphazard grabbing does not deliver that, and it can quietly correlate group membership with health or size.",
+  incorrect = "Ask what the p-value is computed from: the set of allocations that *could* have happened, each equally likely. Haphazard grabbing does not produce equally likely allocations."
+)
+```
+
+**38.** A recent study in the northwest United States found that children who watched more television were more likely to be obese than children who watched less television. Can causation be inferred from this study?
+
+```{r ex38}
+question(
+  "Can causation be inferred?",
+  answer("No — this is observational. Children were not randomly assigned to viewing levels, so confounders (diet, family income, exercise habits) could explain the association", correct = TRUE),
+  answer("Yes — the association was statistically significant, which establishes causation"),
+  answer("Yes — as long as a permutation test rather than a t-test is used"),
+  allow_retry = TRUE,
+  correct = "Correct. A permutation test on observational data still tells you the association is unlikely to be chance; it never tells you the association is causal.",
+  incorrect = "The test you run does not change the study design. Without random allocation to television-viewing levels, confounding remains a live explanation."
+)
+```
+
+**39.** What is the difference between a random sample and a randomized experiment?
+
+```{r ex39}
+question(
+  "Which pairing is correct?",
+  answer("A random sample concerns how units are *selected* from a population and supports generalization; a randomized experiment concerns how units are *assigned* to treatments and supports causal claims", correct = TRUE),
+  answer("A random sample concerns assignment to treatments; a randomized experiment concerns selection from a population"),
+  answer("They are two names for the same procedure"),
+  allow_retry = TRUE,
+  correct = "Yes. Random sampling allows us to make conclusions about generalizability, random allocation allows us to make conclusions about causation. A study can have either, both, or neither.",
+  incorrect = "No, random sampling allows us to make conclusions about generalizability, random allocation allows us to make conclusions about causation. A study can have either, both, or neither.."
+)
+```
+
+**40.** Explain the difference between a population model and a randomization model.
+
+```{r ex40}
+question(
+  "Where does the randomness come from in each model?",
+  answer("In a population model the randomness comes from drawing samples at random from one or more populations; in a randomization model the randomness comes randomly dividing a collection of
+available experimental units into groups.", correct = TRUE),
+  answer("In a population model the randomness comes from assignment to groups; in a randomization model it comes from sampling"),
+  answer("Both models assume simple random samples from a normal population"),
+  allow_retry = TRUE,
+  correct = "Correct. The sampling distribution is generated by randomly reshuffling the one set of data into groups.",
+  incorrect = "In a randomization model, nothing is being randomly sampled. Each observation from one dataset is randomly reshuffling into groups."
+)
+```
+
+**41.** The independence assumption means that observations in the population are unrelated to one another, so knowing the value of one observation provides no information about another.  The two-sample t-test and the randomization test described in this tutorial require that the observations be independent. Explain how the independence assumption is violated in a randomization model.
+
+```{r ex41}
+question(
+  "Why is independence violated under a randomization model?",
+  answer("The randomization of a fixed set of observed values creates dependence among group assignments because observations are randomly assigned without replacement.", correct = TRUE),
+  answer("A randomization test violates the independence assumption because the standard deviations are not assumed to be equal."),
+  answer("Because the response values in the randomization test are not necessarily normally distributed"),
+  allow_retry = TRUE,
+  correct = "Right. The two-sample t-test assumes two independent random samples from populations. Under randomization there is one fixed pool split in two, so the group memberships are dependent by construction.",
+  incorrect = "A randomization test does not violate the independence assumption of the two-sample t-test because it uses randomization. Rather, the issue is whether the observations are independent of one another in the data-generating process."
+)
+```
+
+**42.** If the sample size is large, will the histogram of the sample data have a shape similar to that of the normal distribution? Explain.
+
+```{r ex42}
+question(
+  "Does a large sample make the histogram of the *data* look normal?",
+  answer("No — a histogram of a large sample dataset will look like the *population* distribution.", correct = TRUE),
+  answer("Yes — the central limit theorem says any large sample is approximately normal"),
+  answer("Yes, but only if the population has a finite variance"),
+  allow_retry = TRUE,
+  correct = "Correct. The central limit theorem does not tell us anything about the shape of the sample data. It says that the sample mean is normally distributed.",
+  incorrect = "The central limit theorem is about the sampling distribution of a *mean*, not about the raw data.  If the population is bimodal, a large sample will look bimodal as well. See Question 43."
+)
+```
+
+**43.** If the sample size is large, will the sample mean be normally distributed? Explain.
+
+```{r ex43}
+question(
+  "Does a large sample make the *sample mean* approximately normal?",
+  answer("No, the sample mean follows the shape of the population no matter how large n is"),
+  answer("Yes, the distribution of the sample mean and the distrbution of the sample median will be approximately normal."),
+  answer("Yes, the sampling distribution of the mean approaches normality as n grows", correct = TRUE),
+  allow_retry = TRUE,
+  correct = "Correct. Typically n = 25 is large enough to assume that the distrbution of the sample mean will be normmally distributed. How large n must be depends on the original population.",
+  incorrect = "The central limit theorem applies to the mean, not to the raw data and not automatically to other statistics."
+)
+```
+
+**44.** Why should boxplots or other graphical techniques be used to visualize data before a parametric test is conducted?
+
+```{r ex44}
+question(
+  "What is the main reason to plot the data first?",
+  answer("Graphs help us check the conditions the parametric test relies on, such as skewness, outliers, unequal spread, and multiple modes are all visible in a plot but invisible in the p-value", correct = TRUE),
+  answer("To make the report look more professional"),
+  answer("To find the group that gives the smallest p-value before choosing a test"),
+  allow_retry = TRUE,
+  correct = "Correct. A p-value can be calculated, but it may be meaningless if the conditions are not met.",
+  incorrect = "Note that the third option is exactly the practice the chapter's closing caution warns against: never shop for the test that gives the answer you want."
+)
+```
+
+**45.** Suppose that in our study of schistosomiasis in female mice the $p$-value was 0.85. Would you be able to conclude that there was no difference between the treatment and control means?
+
+```{r ex45}
+question(
+  "What does a p-value of 0.85 let you conclude?",
+  answer("No, failing to reject Ho is not the same as showing evidence that the means are equal.", correct = TRUE),
+  answer("Since the $p$-value is large, we can be confident that the treatment and control means are the same"),
+  answer("We conclude that the null hypothesis is true with 85% probability"),
+  allow_retry = TRUE,
+  correct = "Correct. Absence of evidence is not evidence of absence. With five mice per group the study has very little power (the ability to find meaningful differences if they exist), so a large p-value is unsurprising even if a real effect exists.",
+  incorrect = "A p-value is the probability of data at least this extreme *given* the null, not the probability that the null is true, and never a measure of how equal two means are."
+)
+```
+
+### Exercise 46: Using Other Test Statistics
+
+Data set: `Mice`
+
+One major advantage of randomization/permutation tests over classical methods is that they easily allow the use of test statistics other than the mean.
+
+a. Modify the program you created in Question 9 to measure a difference in group **medians** instead of a difference in means for the female mice. Report the $p$-value and compare your results to those for Question 9.
+
+```{r ex46a, exercise = TRUE}
+female_all <- c(Mice$Female.Ctl, Mice$Female.Trt)
+
+
+
+
+
+
+```
+
+```{r ex46a-hint}
+# The only change from Question 9 is the statistic: swap mean() for median()
+# in the observed difference so it matches what the simulation computes.
+```
+
+```{r ex46a-solution}
+female_all <- c(Mice$Female.Ctl, Mice$Female.Trt)
+
+observed_diff <- median(Mice$Female.Ctl) - median(Mice$Female.Trt)
+observed_diff
+
+sim_diffs <- numeric(10000)
+
+sim_diffs <- replicate(10000, {
+  shuffled <- sample(female_all)
+  median(shuffled[1:5]) - median(shuffled[6:10])
+})
+
+p_value <- sum(sim_diffs >= observed_diff)/10000
+p_value
+```
+
+> **NOTE:** Make a histogram of the sim_diffs. The observed difference in medians is 10 - 2 = 8, and the one-sided $p$-value comes out near 0.075 — noticeably larger than the 0.028 you found for the difference in means in Question 9. With only five observations per group the median can take very few distinct values, so the randomization distribution is coarse and the test is less sensitive.
+
+  b. You might also wonder if there is a difference in the variability of the groups. Modify the program to test whether the variances of the female groups are equal. Report the $p$-value and state your conclusions. Often we test variances as a ratio (larger variance / smaller variance). However, in this question you can also simply test var(FemaleCtl) - var(FemaleTrt)
+
+```{r ex46b, exercise = TRUE}
+female_all <- c(Mice$Female.Ctl, Mice$Female.Trt)
+
+
+```
+
+```{r ex46b-hint}
+# The mirror image of a ratio r on the other side of 1 is 1/r.
+```
+
+```{r ex46b-solution}
+female_all <- c(Mice$Female.Ctl, Mice$Female.Trt)
+
+observed_diff <- var(Mice$Female.Ctl) - var(Mice$Female.Trt)
+observed_diff
+
+sim_diffs <- numeric(10000)
+
+sim_diffs <- replicate(10000, {
+  shuffled <- sample(female_all)
+  var(shuffled[1:5]) - var(shuffled[6:10])
+})
+
+p_value <- sum(sim_diffs >= observed_diff)/10000
+p_value
+
+
+
+observed_ratio <- var(Mice$Female.Ctl) / var(Mice$Female.Trt)
+observed_ratio
+
+set.seed(461)
+sim_ratios <- replicate(2000, {
+  shuffled <- sample(female_all)
+  var(shuffled[1:5]) / var(shuffled[6:10])
+})
+
+p_value <- mean(sim_ratios >= observed_ratio | sim_ratios <= 1 / observed_ratio)
+p_value
+```
+
+> **NOTE:** The observed variance ratio is about 1.21, and the two-sided $p$-value is close to 0.9. There is no evidence that the treatment changed the variability of the worm counts — only their level.
+
+### Exercise 47: Testing Male Mice
+
+Data set: `Mice`
+
+  a. Using the data for the male mice, run a simulation to decide whether K11777 inhibits schistosome viability (i.e., reduces worm count) in male mice. Describe the results, including a histogram of the simulation results, the $p$-value, and a summary statement indicating your conclusion.
+
+```{r ex47a, exercise = TRUE}
+male_all <- c(Mice$Male.Ctl, Mice$Male.Trt)
+
+
+```
+
+
+  b. Modify the program from Part (a) to measure a difference in group **medians** instead of a difference in means for the male mice. Report the $p$-value and compare your results to those for Part (a).
+
+
+  c. Modify the program from Part (a) to test whether the variances of each male group are equal. Report the $p$-value and state your conclusions.
+
+```{r ex47b, exercise = TRUE}
+male_all <- c(Mice$Male.Ctl, Mice$Male.Trt)
+
+
+```
+  
+  
+### Exercise 48: Bird Nest Study
+
+Data set: `Birdnest`
+
+This data set was collected for a class project by Amy Moore, a Grinnell College student. Each record represents a species of North American passerine ("perching") bird. One hypothesis of interest concerned the relationship of body size to type of nest. Body size was measured as average length of the species; nest type was categorized as either closed or open. "Closed" refers to nests with only a small opening to the outside, such as the tree-cavity nest of many nuthatches or the pendant-style nest of an oriole; "open" nests include the cup-shaped nest of the American robin.
+
+```{r q48_head, echo=TRUE}
+head(Birdnest)
+```
+
+  a. Moore suspected that closed nests tend to be built by larger birds, but here we treat the alternative as two-sided, since her suspicion was based on scanty evidence. Use comparative boxplots and summary statistics to describe the relationship between average body length and nest type (the `Closed` variable). (`Closed` = 1 for closed nests; `Closed` = 0 for open nests.) Does it appear that Moore's initial suspicion is borne out by the data?
+
+```{r ex48a, exercise = TRUE}
+str(Birdnest)       # Here we see that there are 99 observations, and Closed is treated as an integer, while Length is a character
+Birdnest$Closed <- as.factor(Birdnest$Closed)    # Converting Closed to a factor allows us to make boxplots
+Birdnest$Length <- as.integer(Birdnest$Length)   # Converting Length to an integer allows us to make boxplots
+
+favstats(Length ~ Closed, data = Birdnest)       # Here we only have 95 observations, so we have 4 observations with no Lengths.
+
+ggplot(data = Birdnest, aes(x = Closed, y = Length)) + 
+  geom_boxplot()  + 
+  labs(title = "Boxplot of Bird Length by Type of Nest") +
+  labs(x = "Closed nest (0 = open, 1 = closed)", y = "Average body length (cm)") 
+```
+
+```{r ex48a-hint}
+# Length is the response; the grouping variable is Closed. It is stored as a
+# number, so wrap it in factor() to get two boxes instead of one.
+```
+`
+
+```{r ex48a_quiz}
+question(
+  "Open nests average about 18.8 cm and closed nests about 15.2 cm. Is Moore's suspicion borne out?",
+  answer("No — the difference runs the other way: birds with closed nests are on average *smaller*, not larger", correct = TRUE),
+  answer("Yes — closed-nest birds are clearly larger"),
+  answer("The data cannot address the question because nest type is categorical"),
+  allow_retry = TRUE,
+  correct = "Correct, and this is exactly why the alternative was left two-sided. Had a one-sided test in the suspected direction been used, it would have missed a real and sizeable effect.",
+  incorrect = "Compare the two group means directly: 18.77 for open nests versus 15.24 for closed nests."
+)
+```
+
+  b. Run a permutation test using a two-sided alternative to determine if type of nest varies by body length, and interpret your results. State your conclusions in the context of the problem and address how random allocation and random sampling (or lack of either) affect them.
+
+```{r ex48b, exercise = TRUE}
+
+# IN LearnR tutorials, each chuck is treated as separate, so we will need to modify the variables in each new chunk.
+
+str(Birdnest)       # Here we see that there are 99 observations, and Closed is treated as an integer, while Length is a character
+Birdnest$Closed <- as.factor(Birdnest$Closed)    # Converting Closed to a factor allows us to make boxplots
+Birdnest$Length <- as.integer(Birdnest$Length)   # Converting Length to an integer allows us to make boxplots
+
+favstats(Length ~ Closed, data = Birdnest)  
+
+# Here we are taking closed - open
+observed_diff = 15.24 - 18.77
+
+# Modify the code below:
+
+# Make sure to account for 33 closed and 66 open nests!
+sim_diffs <- replicate(20, {
+  shuffled <- sample(Birdnest$Length)
+  mean(Birdnest$Length[1:5]) - mean(Birdnest$Length[6:10])
+})
+
+# Two-sided: how often is the simulated difference as extreme in EITHER direction?
+# For a two-sided p-value, compare absolute values: abs()
+p_value <- mean((sim_diffs) >= (observed_diff))
+p_value
+```
+
+```{r ex48b-hint}
+p_value <- mean(abs(sim_diffs) >= abs(observed_diff))
+```
+
+```{r ex48b_quiz}
+question(
+  "The permutation test results in a p-value of about 0.007. Which summary is correct?",
+  answer("Body length and nest type are associated far beyond what chance would produce, but because species were neither randomly allocated to a nest type nor randomly sampled, we cannot claim that nest type causes body size or generalize beyond these species", correct = TRUE),
+  answer("Building a closed nest causes a bird species to be smaller"),
+  answer("The small p-value shows the 84 species are a random sample of North American passerines"),
+  allow_retry = TRUE,
+  correct = "Right. This is a permutation test rather than a randomization test precisely because nothing was allocated: nest type is an observed characteristic of a species, not a treatment.",
+  incorrect = "A p-value speaks only to chance as an explanation. Causation requires random allocation; generalization requires random sampling. Neither is present here."
+)
+```
+
+### Exercise 49: Twins Brain Study
+
+Data set: `Twins`
+
+In a 1990 study by Suddath et al., reported in Ramsey and Schafer,^12^ researchers used magnetic resonance imaging to measure the volume of various regions of the brain for a sample of 15 monozygotic twins, where one twin was affected with schizophrenia and the other was unaffected. The twins were from North America and comprised eight male pairs and seven female pairs, ranging in age from 25 to 44 at the time of the study. The volumes (cm$^3$) of the hippocampus are in `Twins`.
+
+```{r q49_head, echo=TRUE}
+head(Twins)
+```
+
+  a. Should the data be analyzed as matched pairs or treated as if there were two independent samples?
+
+```{r ex49a}
+question(
+  "How should these data be analyzed?",
+  answer("As matched pairs — the two measurements within a pair come from genetically identical twins of the same age and sex, so they are strongly dependent, and pairing removes that shared variation", correct = TRUE),
+  answer("As two independent samples, since one group is affected and the other is not"),
+  answer("Either approach gives the same answer with n = 15"),
+  allow_retry = TRUE,
+  correct = "Correct. Pairing is what makes this study powerful: each twin is his or her own control for genetics, age, and sex, so the only systematic difference left within a pair is the disease.",
+  incorrect = "Ask whether the value for one twin tells you anything about the value for the other. Here it tells you a great deal — that dependence is the definition of matched pairs."
+)
+```
+
+  b. Use appropriate graphics and summary statistics to describe the difference in brain volume for affected and unaffected twins.
+
+```{r ex49b, exercise = TRUE}
+
+# Since this is a paired test, use Difference instead of the two individual columns
+#favstats()
+
+
+ggplot(  , aes(x =  )) +
+  geom_histogram() +
+  labs(x = "Hippocampus volume: unaffected - affected (cm^3)", y = "Count") +
+  theme_minimal()
+```
+
+```{r ex49b-hint}
+# In a matched-pairs analysis you work with the within-pair difference,
+# so subtract the Affected twin's volume from the Unaffected twin's volume.
+```
+
+```{r ex49b-solution}
+Twins <- Twins %>%
+  mutate(Difference = Unaffected - Affected)
+
+summary(Twins$Difference)
+c(mean = mean(Twins$Difference), sd = sd(Twins$Difference))
+
+ggplot(Twins, aes(x = Difference)) +
+  geom_histogram(bins = 8, fill = "deepskyblue4", color = "black") +
+  geom_vline(xintercept = 0, color = "black", linewidth = 1) +
+  labs(x = "Hippocampus volume: unaffected - affected (cm^3)", y = "Count") +
+  theme_minimal()
+```
+
+  c. Use the appropriate permutation test to ascertain whether the difference in brain volume described in Part (b) is the result of schizophrenia or could be explained as a chance difference. Report your $p$-value and summarize your conclusion.
+
+```{r ex49c, exercise = TRUE}
+differences <- Twins$Unaffected - Twins$Affected
+observed_mean <- mean(differences)
+observed_mean
+
+
+```
+
+```{r ex49c-hint}
+# Each of the 15 pairs gets its own independent coin flip, so the same sign
+# must be available again on the next draw.
+```
+
+> **NOTE:** The mean within-pair difference is 0.199 cm$^3$ and the two-sided $p$-value is roughly 0.003, so a difference this large is very unlikely to be chance alone. Note the study design, though: the twins were not randomly allocated to schizophrenia, so this is a permutation test on observational data. It supports an association between schizophrenia and reduced hippocampus volume, not the claim that one causes the other.
+
+### Exercise 50: Comparing Parametric and Nonparametric Tests
+
+Data sets: `Birdnest` and `Music`
+
+  a. Using a t-test, compute the two-sided $p$-value for the bird nest study in Exercise 48 and compare the results to what you found with the permutation test.
+
+```{r ex50a, exercise = TRUE}
+# Make Closed a factor
+
+# Conduct a t-test
+
+t.test(Length ~   , data = Birdnest)
+```
+
+```{r ex50a-hint}
+# The formula is response ~ group. The grouping variable is Closed.
+```
+
+```{r ex50a-solution}
+t.test(Length ~ Closed, data = Birdnest)
+```
+
+  b. Using a t-test, compute the one-sided $p$-value for the music study in Question 20 and compare the results to what you found with the randomization test. (Question 20 tested whether fast songs raise pulse more than slow songs, using the within-subject differences in `Fastdiff_Minus_Slowdiff`.)
+
+```{r ex50b, exercise = TRUE}
+
+t.test(Music$Fastdiff_Minus_Slowdiff, mu = 0, alternative = )
+```
+
+```{r ex50b-hint}
+# The research hypothesis is that fast songs raise pulse MORE than slow songs,
+# i.e. that the mean of Fastdiff - Slowdiff is above zero.
+```
+
+```{r ex50b-solution}
+t.test(Music$Fastdiff_Minus_Slowdiff, mu = 0, alternative = "greater")
+```
+
+```{r ex50_quiz}
+question(
+  "Across both studies, how do the t-test p-values compare with the resampling p-values?",
+  answer("They are close. When sample sizes are reasonably large and the data are not badly skewed, parametric and resampling p-values usually agree — the resampling result is preferred because it needs fewer assumptions, not because it usually differs", correct = TRUE),
+  answer("The t-test p-values are always much smaller, so parametric tests are more powerful"),
+  answer("The two approaches routinely disagree, so one of them must be wrong"),
+  allow_retry = TRUE,
+  correct = "Right. Agreement is the normal case and is reassuring. The value of the resampling test shows up when n is small, the data are skewed, or the statistic of interest is not a mean.",
+  incorrect = "Run both and compare the numbers directly — for the bird nests, p is about 0.0009 from the t-test versus about 0.007 from the permutation test; both reject decisively."
+)
+```
+
+
+
+### Exercise 56: Multiple Comparisons
+
+Data set: `NLBBSalaries`
+
+```{r q56_head, echo=TRUE}
+head(NLBBSalaries)
+table(NLBBSalaries$Position)
+```
+
+  a. Conduct a permutation test to determine if there is a difference in mean salaries between pitchers and first basemen. Report the $p$-value and your conclusion at an individual $\alpha$-level of 0.05.
+  b. Repeat for pitchers and catchers.
+  c. Repeat for first basemen and catchers.
+
+```{r ex56abc, exercise = TRUE}
+perm_test <- function(pos1, pos2, seed) {
+  d <- NLBBSalaries %>% filter(Position %in% c(pos1, pos2))
+  observed <- abs(mean(d$Salary[d$Position == pos1]) - mean(d$Salary[d$Position == pos2]))
+
+  set.seed(seed)
+  sims <- replicate(2000, {
+    shuffled <- ___(d$Position)
+    abs(mean(d$Salary[shuffled == pos1]) - mean(d$Salary[shuffled == pos2]))
+  })
+
+  c(observed_diff = observed, p_value = mean(sims >= observed))
+}
+
+perm_test("Pitcher", "First Baseman", 561)
+perm_test("Pitcher", "Catcher", 562)
+perm_test("First Baseman", "Catcher", 563)
+```
+
+```{r ex56abc-hint}
+# A permutation test breaks the link between salary and position by randomly
+# reordering the position labels. sample() with one argument permutes a vector.
+```
+
+```{r ex56abc-solution}
+perm_test <- function(pos1, pos2, seed) {
+  d <- NLBBSalaries %>% filter(Position %in% c(pos1, pos2))
+  observed <- abs(mean(d$Salary[d$Position == pos1]) - mean(d$Salary[d$Position == pos2]))
+
+  set.seed(seed)
+  sims <- replicate(2000, {
+    shuffled <- sample(d$Position)
+    abs(mean(d$Salary[shuffled == pos1]) - mean(d$Salary[shuffled == pos2]))
+  })
+
+  c(observed_diff = observed, p_value = mean(sims >= observed))
+}
+
+perm_test("Pitcher", "First Baseman", 561)
+perm_test("Pitcher", "Catcher", 562)
+perm_test("First Baseman", "Catcher", 563)
+```
+
+> **NOTE:** With five players per position there are only $\binom{10}{5} = 252$ distinct allocations, so the smallest two-sided $p$-value these data can produce is about 0.008 no matter how many iterations you run. With the seeds above you should see roughly $p \approx 0.028$ for pitchers versus first basemen, $p \approx 0.33$ for pitchers versus catchers, and $p \approx 0.007$ for first basemen versus catchers.
+
+  d. If each of the previous three tests uses an $\alpha$-level of 0.05, what is the true probability that at least one of the tests will inappropriately reject the null hypothesis?
+  e. What is the individual critical value if you use the Bonferroni method with an overall (family-wise) $\alpha$-level of 0.05? Do any of your conclusions from Parts (a)–(c) change?
+
+```{r ex56de, exercise = TRUE}
+# Part (d): assuming all three null hypotheses are true and the tests are
+# independent, at least one rejection is the complement of no rejections.
+family_wise_error <- 1 - ___^3
+family_wise_error
+
+# Part (e): the Bonferroni cutoff
+bonferroni_cutoff <- 0.05 / 3
+bonferroni_cutoff
+```
+
+```{r ex56de-hint}
+# P(no test rejects) = P(one test does not reject)^3, and a single test fails
+# to reject with probability 1 - 0.05.
+```
+
+```{r ex56de-solution}
+family_wise_error <- 1 - 0.95^3
+family_wise_error
+
+bonferroni_cutoff <- 0.05 / 3
+bonferroni_cutoff
+```
+
+```{r ex56_quiz}
+question(
+  "Using the Bonferroni cutoff of 0.0167 instead of 0.05, which conclusions change?",
+  answer("Pitchers versus first basemen (p is about 0.028) no longer rejects; first basemen versus catchers (p is about 0.007) still rejects; pitchers versus catchers did not reject either way", correct = TRUE),
+  answer("All three tests now reject"),
+  answer("None of the three tests reject under either criterion"),
+  allow_retry = TRUE,
+  correct = "Correct — and this is the trade-off in miniature. Bonferroni pulls the family-wise error rate from 14.3% back down to 5%, and the price is the pitcher/first-baseman comparison, which may well be a real difference the method is now missing (a type II error).",
+  incorrect = "Compare each p-value against 0.0167 rather than 0.05, and note which single comparison sits between the two cutoffs."
+)
+```
+
+
+
+
+
+## References
+
+1. Douglas Montgomery, *Design and Analysis of Experiments* (New York: Wiley, 2005), p. 21.
+2. Maha-Hamadien Abdulla, Kee-Chong Lim, Mohammed Sajid, James H. McKerrow, and Conor R. Caffrey, “Schistosomiasis Mansoni: Novel Chemotherapy Using a Cysteine Protease Inhibitor,” PLoS Medicine 4.1 (Jan. 2007). Note: Professor Conor R. Caffrey provided the raw data upon request.
+3. This data set is from the text by Ann E. Watkins, Richard L. Scheaffer, and George W. Cobb, Statistics in Action (Emeryville, CA: Key Curriculum Press, 2004).
+4. Bradley Efron, The Jackknife, the Bootstrap, and Other Resampling Plans, Society of Industrial and Applied Mathematics CBMS-NSF Monographs, 38 (1982).
+5. Bradley Efron, “Nonparametric Standard Errors and Confidence Intervals,” Canadian Journal of Statistics, 36 (1981).
+6. R. A. Fisher, Design of Experiments (Edinburgh, UK: Oliver and Boyd, 1935).
+7. Bradley Efron and Robert Tibshirani, An Introduction to the Bootstrap (New York: CRC Press, 1993), p. 202.
+8. Michael D. Ernst, “Permutation Methods: A Basis for Exact Inference,” Statistical Science, 19.4 (2004), 676–685.
+9. E. L. Lehmann, Nonparametrics Statistical Methods Based on Ranks (Upper Saddle River, NJ: Prentice Hall, 1998).
+10. C. Bellera, M. Julien, and J. Hanley, “Normal Approximations to the Distributions of the Wilcoxon Statistics: Accurate
+to What N? Graphical Insights,” Journal of Statistics Education, 18.2 (2010).
+11. Douglas Montgomery, Design and Analysis of Experiments (New York: Wiley, 2005).
+12. Fred L. Ramsey and Daniel W. Schafer, The Statistical Sleuth (Pacific Grove, CA: Duxbury, 2002).
+13. S. Petrellese, “Adelphi Settlement in Sex Discrimination Case a ‘Step in Right Direction,’” Garden City News, March 29, 2009. Retrieved on Jan. 31, 2010.
+14. L. W. Perna, “Sex and Race Differences in Faculty Rank and Tenure,” Research in Higher Education, 42 (2001), 541–567: L. W. Perna, “Sex Differences in Faculty Salaries: A Cohort Analysis,” Review of Higher Education, 24 (2001), 283–307.
